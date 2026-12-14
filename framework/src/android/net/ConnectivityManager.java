@@ -3989,8 +3989,21 @@ public class ConnectivityManager {
             // Internally only this method is called when a new network is available, and
             // it calls the callback in the same way and order that older versions used
             // to call so as not to change the behavior.
-            onAvailable(network, networkCapabilities, linkProperties, blocked != 0);
+            onAvailable(network, networkCapabilities, linkProperties, blocked);
             if (null != localInfo) onLocalNetworkInfoChanged(network, localInfo);
+        }
+
+        /**
+         * Android 13 compatibility entry point for vendor callbacks compiled against the old
+         * connectivity boot class path.
+         *
+         * @hide
+         */
+        public final void onAvailable(@NonNull Network network,
+                @NonNull NetworkCapabilities networkCapabilities,
+                @NonNull LinkProperties linkProperties,
+                @BlockedReason int blocked) {
+            onAvailable(network, networkCapabilities, linkProperties, blocked != 0);
             onBlockedStatusChanged(network, blocked);
         }
 
@@ -4325,6 +4338,10 @@ public class ConnectivityManager {
             if (DBG) {
                 Log.d(TAG, getCallbackName(message.what) + " for network " + network);
             }
+            if (callback.getClass().getName().startsWith("com.mediatek.wfo.")) {
+                Log.i(TAG, getCallbackName(message.what) + " for "
+                        + callback.getClass().getName() + " on network " + network);
+            }
 
             switch (message.what) {
                 case CALLBACK_PRECHECK: {
@@ -4335,7 +4352,15 @@ public class ConnectivityManager {
                     NetworkCapabilities cap = getObject(message, NetworkCapabilities.class);
                     LinkProperties lp = getObject(message, LinkProperties.class);
                     LocalNetworkInfo lni = getObject(message, LocalNetworkInfo.class);
-                    callback.onAvailable(network, cap, lp, lni, message.arg1);
+                    if (callback.getClass().getName().startsWith("com.mediatek.wfo.")) {
+                        // MTK's Android 13 WFO callbacks were compiled against this exact entry
+                        // point. Bypass the Android 14 LocalNetworkInfo overload so ART resolves
+                        // the same callback chain as on the stock boot class path.
+                        Log.i(TAG, "Android 13 WFO available capabilities: " + cap);
+                        callback.onAvailable(network, cap, lp, message.arg1);
+                    } else {
+                        callback.onAvailable(network, cap, lp, lni, message.arg1);
+                    }
                     break;
                 }
                 case CALLBACK_LOSING: {
@@ -4352,6 +4377,9 @@ public class ConnectivityManager {
                 }
                 case CALLBACK_CAP_CHANGED: {
                     NetworkCapabilities cap = getObject(message, NetworkCapabilities.class);
+                    if (callback.getClass().getName().startsWith("com.mediatek.wfo.")) {
+                        Log.i(TAG, "WFO changed capabilities: " + cap);
+                    }
                     callback.onCapabilitiesChanged(network, cap);
                     break;
                 }
